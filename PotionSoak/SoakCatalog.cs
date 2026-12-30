@@ -36,7 +36,7 @@ public static class SoakCatalog
         new(17, typeof(Fortifier), typeof(SoakedFortifier), "固化药水", "将你的格挡变为1.5倍（向下取整）。", "将你的格挡变为2倍。", ModelDb.Potion<Fortifier>, ModelDb.Enchantment<SoakedFortifier>),
         new(18, typeof(LiquidBronze), typeof(SoakedLiquidBronze), "流动铜液", "获得1点荆棘。", "获得1点荆棘。在本回合获得2点荆棘。", ModelDb.Potion<LiquidBronze>, ModelDb.Enchantment<SoakedLiquidBronze>),
         new(19, typeof(Clarity), typeof(SoakedClarity), "明晰提取物", "在下个回合多抽1张牌。", "在下两个回合多抽1张牌。", ModelDb.Potion<Clarity>, ModelDb.Enchantment<SoakedClarity>),
-        new(20, typeof(RadiantTincture), typeof(SoakedRadiantTincture), "明耀酊剂", "在下个回合获得1能量。", "在下2个回合获得1能量。", ModelDb.Potion<RadiantTincture>, ModelDb.Enchantment<SoakedRadiantTincture>),
+        new(20, typeof(RadiantTincture), typeof(SoakedRadiantTincture), "明耀酊剂", "在下个回合获得1能量。", "在下2个回合开始时，获得1能量。", ModelDb.Potion<RadiantTincture>, ModelDb.Enchantment<SoakedRadiantTincture>),
         new(21, typeof(BlessingOfTheForge), typeof(SoakedBlessingOfTheForge), "熔炉的祝福", "升级你手牌中的1张牌。", "升级你手牌中的2张牌。", ModelDb.Potion<BlessingOfTheForge>, ModelDb.Enchantment<SoakedBlessingOfTheForge>),
         new(22, typeof(HeartOfIron), typeof(SoakedHeartOfIron), "铁心药水", "获得3层覆甲。", "获得4层覆甲。", ModelDb.Potion<HeartOfIron>, ModelDb.Enchantment<SoakedHeartOfIron>),
         new(23, typeof(StableSerum), typeof(SoakedStableSerum), "稳定血清", "保留你的2张牌1回合。", "保留你的手牌1回合。", ModelDb.Potion<StableSerum>, ModelDb.Enchantment<SoakedStableSerum>),

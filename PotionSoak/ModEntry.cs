@@ -16,6 +16,7 @@ public static class ModEntry
 {
     public static void Initialize()
     {
+        Compatibility.CheckAtStartup();
         // RelicModel.Pool searches the native pools and throws when a custom relic
         // belongs to none of them. Keep the starter out of reward pools, but give
         // it a non-dropping home so tooltip/localization helpers can inspect Pool.
@@ -47,36 +48,39 @@ internal static class SoakText
 {
     public static void Install()
     {
-        var table = LocManager.Instance.GetTable("rest_site_ui");
-        var translations = (Dictionary<string, string>)AccessTools.Field(typeof(LocTable), "_translations").GetValue(table)!;
-        translations["OPTION_POTION_SOAK.name"] = "浸泡";
-        translations["OPTION_POTION_SOAK.description"] = "药水浸泡牌，永久保留效果，按牌面说明的时机触发。本次休息可用{capacity}点药力；普通、罕见、稀有药水分别消耗2、3、4点，可连续浸泡直到药力不足或结束。浸泡占用本次休息处行动。";
-        translations["OPTION_POTION_SOAK.descriptionDisabled"] = "需要携带1瓶本次剩余药力足够且可浸泡的药水，以及1张可打出且未附魔、未浸泡的牌。";
-        translations["POTION_SOAK_RETAIN"] = "选择{Amount}张手牌，本回合保留";
-        translations["POTION_SOAK_RECALL"] = "选择1张弃牌加入手牌，不改变耗能";
-        translations["POTION_SOAK_TOPDECK"] = "选择{Amount}张牌置于抽牌堆顶";
-        translations["POTION_SOAK_DISCOUNT"] = "选择1张非X费手牌，降低本回合耗能";
-        translations["POTION_SOAK_PICK_CARD"] = "选择1张可浸泡的牌";
+        LocManager.Instance.GetTable("rest_site_ui").MergeWith(new Dictionary<string, string>
+        {
+            ["OPTION_POTION_SOAK.name"] = "浸泡",
+            ["OPTION_POTION_SOAK.description"] = "药水浸泡牌，永久保留效果，按牌面说明的时机触发。本次休息可用{capacity}点药力；普通、罕见、稀有药水分别消耗2、3、4点，可连续浸泡直到药力不足或结束。浸泡占用本次休息处行动。{nextTrial}",
+            ["OPTION_POTION_SOAK.descriptionDisabled"] = "需要携带1瓶本次剩余药力足够且可浸泡的药水，以及1张可打出且未附魔、未浸泡的牌。",
+            ["POTION_SOAK_RETAIN"] = "选择{Amount}张手牌，本回合保留",
+            ["POTION_SOAK_RECALL"] = "选择1张弃牌加入手牌，不改变耗能",
+            ["POTION_SOAK_TOPDECK"] = "选择{Amount}张牌置于抽牌堆顶",
+            ["POTION_SOAK_DISCOUNT"] = "选择1张非X费手牌，降低本回合耗能",
+            ["POTION_SOAK_PICK_CARD"] = "选择1张可浸泡的牌"
+        });
+        SoakUiText.Install();
+        var enchantmentEntries = new Dictionary<string, string>();
         foreach (var definition in SoakCatalog.All)
         {
-            var loc = LocManager.Instance.GetTable("enchantments");
-            var entries = (Dictionary<string, string>)AccessTools.Field(typeof(LocTable), "_translations").GetValue(loc)!;
             foreach (var (key, value) in ((SoakedEnchantment)definition.Enchantment).Localization)
-                entries[definition.Enchantment.Id.Entry + "." + key] = value;
+                enchantmentEntries[definition.Enchantment.Id.Entry + "." + key] = value;
         }
-        var relicLoc = LocManager.Instance.GetTable("relics");
-        var relicEntries = (Dictionary<string, string>)AccessTools.Field(typeof(LocTable), "_translations").GetValue(relicLoc)!;
+        LocManager.Instance.GetTable("enchantments").MergeWith(enchantmentEntries);
         var relicEntry = ModelDb.Relic<PotionCauldronRelic>().Id.Entry;
-        relicEntries[relicEntry + ".title"] = PotionCauldronRelic.TitleForLanguage(LocManager.Instance.Language);
-        relicEntries[relicEntry + ".description"] = PotionCauldronRelic.DescriptionTemplate;
-        relicEntries[relicEntry + ".flavor"] = "“别问锅里是什么——先问你的药水还剩几瓶。”";
-        var powerLoc = LocManager.Instance.GetTable("powers");
-        var powerEntries = (Dictionary<string, string>)AccessTools.Field(typeof(LocTable), "_translations").GetValue(powerLoc)!;
+        LocManager.Instance.GetTable("relics").MergeWith(new Dictionary<string, string>
+        {
+            [relicEntry + ".title"] = PotionCauldronRelic.TitleForLanguage(LocManager.Instance.Language),
+            [relicEntry + ".description"] = PotionCauldronRelic.DescriptionTemplate,
+            [relicEntry + ".flavor"] = "“别问锅里是什么——先问你的药水还剩几瓶。”"
+        });
+        var powerEntries = new Dictionary<string, string>();
         foreach (var type in typeof(ModEntry).Assembly.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t) && typeof(ISoakPower).IsAssignableFrom(t)))
         {
             var power = (PowerModel)typeof(ModelDb).GetMethod(nameof(ModelDb.Power))!.MakeGenericMethod(type).Invoke(null, null)!;
             foreach (var (key, value) in ((ISoakPower)power).Localization) powerEntries[power.Id.Entry + "." + key] = value;
         }
+        LocManager.Instance.GetTable("powers").MergeWith(powerEntries);
     }
 }
 
@@ -94,8 +98,8 @@ internal static class SoakRestArtPatch
 {
     private static bool Prefix(RestSiteOption __instance, ref Godot.Texture2D __result)
     {
-        if (__instance is not SoakRestSiteOption) return true;
-        __result = SoakRestArt.Icon;
+        if (__instance is not SoakRestSiteOption || SoakRestArt.Icon is not { } icon) return true;
+        __result = icon;
         return false;
     }
 }

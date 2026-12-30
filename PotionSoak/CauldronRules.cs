@@ -37,6 +37,19 @@ public static class CauldronRules
         return 0;
     }
 
+    /// <summary>New tier reached by adding one soak, or 0 when the tier is unchanged.</summary>
+    public static int NextTierAfter(int totalPotency, int addedPotency)
+    {
+        int next = TierFor(totalPotency + Math.Max(0, addedPotency));
+        return next > TierFor(totalPotency) ? next : 0;
+    }
+
+    public static string NextTrialWarning(int totalPotency, int addedPotency)
+    {
+        int next = NextTierAfter(totalPotency, addedPotency);
+        return next > 0 ? $"再浸泡将进入第{next}档试炼：{TrialDescription(next)}" : string.Empty;
+    }
+
     /// <summary>The three trial stages do not stack: the highest reached stage applies.</summary>
     public static int BossHealthPercent(int tier) => Math.Clamp(tier, 0, MaxTier) * 5;
 

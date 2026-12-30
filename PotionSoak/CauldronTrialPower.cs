@@ -74,8 +74,14 @@ public sealed class CauldronTrialPower : PowerModel, ISoakPower
 
     private static int CurrentExperimentPhase(TestSubject subject)
     {
-        var field = AccessTools.Field(typeof(TestSubject), "_respawns");
-        int respawns = field?.GetValue(subject) is int value ? value : 0;
+        var field = Compatibility.FindField(typeof(TestSubject), "_respawns", typeof(int));
+        if (field is null)
+        {
+            Compatibility.WarnOnce("trial-experiment-field",
+                "TestSubject._respawns 缺失或类型改变", Compatibility.ExperimentFallback);
+            return 1;
+        }
+        int respawns = field.GetValue(subject) is int value ? value : 0;
         return Math.Clamp(1 + respawns, 1, CauldronRules.MaxTier);
     }
 }

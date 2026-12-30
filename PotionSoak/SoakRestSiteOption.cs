@@ -23,7 +23,20 @@ public sealed class SoakRestSiteOption(Player owner) : RestSiteOption(owner)
             var text = new LocString("rest_site_ui", IsEnabled
                 ? "OPTION_POTION_SOAK.description"
                 : "OPTION_POTION_SOAK.descriptionDisabled");
-            if (IsEnabled) text.Add("capacity", Relic?.CurrentCapacity ?? CauldronRules.BaseCapacity);
+            if (IsEnabled)
+            {
+                var relic = Relic;
+                int capacity = relic?.CurrentCapacity ?? CauldronRules.BaseCapacity;
+                text.Add("capacity", capacity);
+                // Preview the strongest affordable potion; the picker still gives
+                // the exact warning for each potion the player actually selects.
+                int maxCost = AvailablePotions()
+                    .Select(CauldronRules.Potency)
+                    .Where(cost => cost <= capacity)
+                    .DefaultIfEmpty(0).Max();
+                string warning = relic is null ? "" : CauldronRules.NextTrialWarning(relic.TotalPotency, maxCost);
+                text.Add("nextTrial", warning.Length > 0 ? "\n" + warning : string.Empty);
+            }
             return text;
         }
     }
@@ -31,6 +44,9 @@ public sealed class SoakRestSiteOption(Player owner) : RestSiteOption(owner)
     private PotionCauldronRelic? Relic => Owner.GetRelic<PotionCauldronRelic>();
     public override bool IsEnabled => Relic is not null && Owner.Deck.Cards.Any(CanSoak) &&
         AvailablePotions().Any(p => CauldronRules.Potency(p) <= Relic.CurrentCapacity);
+    // Shared by OnSelect's return value and the picker hint so the warning text
+    // never claims a rest action will be consumed when the loop will return false.
+    public static bool RestActionConsumed(int completed) => completed > 0;
 
     private static bool CanSoak(CardModel card) => SoakCatalog.All[0].Enchantment.CanEnchant(card);
     private List<PotionModel> AvailablePotions() => Owner.PotionSlots.OfType<PotionModel>()
@@ -51,7 +67,7 @@ public sealed class SoakRestSiteOption(Player owner) : RestSiteOption(owner)
             if (cards.Count == 0 || remaining <= 0 ||
                 !potions.Any(p => CauldronRules.Potency(p) <= remaining)) break;
 
-            var (selected, index) = await Choose(potions, cards, completed, capacity, spent);
+            var (selected, index) = await Choose(potions, cards, completed, capacity, spent, relic.TotalPotency);
             if (selected is null || index < 0) break;
             if (index >= potions.Count) throw new InvalidOperationException("Invalid synchronized potion choice.");
             var potion = potions[index];
@@ -69,19 +85,19 @@ public sealed class SoakRestSiteOption(Player owner) : RestSiteOption(owner)
             // Let the native preview animate while the next selection opens.
             CardCmd.Preview(selected, 0f);
         }
-        return completed > 0;
+        return RestActionConsumed(completed);
     }
 
     private async Task<(CardModel? Card, int PotionIndex)> Choose(
         IReadOnlyList<PotionModel> potions, IReadOnlyList<CardModel> cards, int completed,
-        int capacity, int spent)
+        int capacity, int spent, int totalPotency)
     {
         var sync = RunManager.Instance.PlayerChoiceSynchronizer;
         uint choice = sync.ReserveChoiceId(Owner);
         if (LocalContext.IsMe(Owner) &&
             RunManager.Instance.NetService.Type != MegaCrit.Sts2.Core.Multiplayer.Game.NetGameType.Replay)
         {
-            var result = await PotionPicker.Show(cards, potions, completed, capacity, spent);
+            var result = await PotionPicker.Show(cards, potions, completed, capacity, spent, totalPotency);
             int cardIndex = result.Card is null ? -1 : Owner.Deck.Cards.IndexOf(result.Card);
             sync.SyncLocalChoice(Owner, choice,
                 PlayerChoiceResult.FromIndexes([result.PotionIndex, cardIndex]));

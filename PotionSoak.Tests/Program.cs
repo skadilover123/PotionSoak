@@ -342,6 +342,84 @@ Check(Enumerable.Range(6, 6).All(potency => CauldronRules.TrialDescription(Cauld
     "trial descriptions follow potency tier 6-11, 12-17 and 18+");
 Check(CauldronRules.TrialDescription(99) == trialDescriptions[3] && CauldronRules.TrialDescription(-1) == "",
     "trial description clamps out-of-range tiers");
+Check(CauldronRules.NextTierAfter(5, 2) == 1 && CauldronRules.NextTierAfter(6, 2) == 0 &&
+    CauldronRules.NextTierAfter(11, 2) == 2 && CauldronRules.NextTierAfter(12, 3) == 0 &&
+    CauldronRules.NextTierAfter(17, 2) == 3 && CauldronRules.NextTierAfter(18, 4) == 0,
+    "next soak reports only a newly crossed trial tier");
+Check(CauldronRules.NextTrialWarning(5, 2) == "再浸泡将进入第1档试炼：" + trialDescriptions[1] &&
+    CauldronRules.NextTrialWarning(11, 2) == "再浸泡将进入第2档试炼：" + trialDescriptions[2] &&
+    CauldronRules.NextTrialWarning(17, 2) == "再浸泡将进入第3档试炼：" + trialDescriptions[3] &&
+    CauldronRules.NextTrialWarning(4, 1) == "" && CauldronRules.NextTrialWarning(18, 4) == "",
+    "warning names the incoming tier and its boss/player modifiers");
+Check(Compatibility.Inspect(_ => true).Count == 0,
+    "startup compatibility contracts exist in this game build");
+var missingResources = Compatibility.Inspect(_ => false);
+Check(missingResources.Count == Compatibility.PickerResources.Length &&
+    Compatibility.PickerResources.All(path => missingResources.Any(issue =>
+        issue.Feature == "picker-resource:" + path && issue.Fallback.Length > 0)),
+    "every missing picker resource produces an explicit fallback issue");
+var oneMissingResource = Compatibility.Inspect(path => path != Compatibility.BoldFontPath);
+Check(oneMissingResource.Count == 1 &&
+    oneMissingResource[0].Feature == "picker-resource:" + Compatibility.BoldFontPath,
+    "compatibility inspection reports only the missing picker resource");
+
+// Soak picker bar geometry across 720p, 1080p, 16:10 (incl. Steam Deck), ultrawide and 4:3.
+foreach (var (pixelW, pixelH) in new[] { (1280, 720), (1920, 1080), (1920, 1200), (1280, 800), (2560, 1080), (1024, 768) })
+{
+    var vp = SoakBarLayout.LogicalForWindow(pixelW, pixelH);
+    Check(vp.Width >= 1919.9f && vp.Height >= 1079.9f, $"expand stretch keeps logical size at least 1920x1080 for {pixelW}x{pixelH}");
+    foreach (int potionCount in new[] { 1, 3, 5, 8, 12 })
+    {
+        var m = SoakBarLayout.Compute(vp.Width, vp.Height, potionCount);
+        float barLeft = (vp.Width - m.BarWidth) * 0.5f;
+        Check(m.BarWidth > 0f && barLeft >= 0f && barLeft + m.BarWidth <= vp.Width,
+            $"soak bar fits horizontally for {pixelW}x{pixelH} potions={potionCount}");
+        Check(m.ScrollWidth + m.InfoMinWidth + m.FinishWidth + 2f * m.RowGap + 2f * m.MarginX <= m.BarWidth + 0.01f &&
+            m.ScrollWidth >= 62f && m.ScrollHeight >= 60f,
+            $"bar columns never overflow width or crush belt scroll for {pixelW}x{pixelH} potions={potionCount}");
+        foreach (float hudBottom in new[] { 140f, 170f, 195f })
+        {
+            float barTop = SoakBarLayout.BarTop(hudBottom);
+            float barBottom = barTop + m.BarHeight;
+            float cardTop = SoakBarLayout.CardViewportTop(barTop, m);
+            float cardBottom = SoakBarLayout.CardViewportBottom(vp.Height, m);
+            Check(Math.Abs(cardTop - (barBottom + m.BarToCards)) < 0.01f &&
+                barBottom < vp.Height - SoakBarLayout.NativeSideButtonsTop &&
+                barBottom < vp.Height * 0.5f - 64f &&
+                cardBottom <= vp.Height - SoakBarLayout.NativeBottomTextTop &&
+                cardBottom - cardTop >= 600f,
+                $"no HUD/bottom-label/side-button overlap for {pixelW}x{pixelH} hud={hudBottom} potions={potionCount}");
+        }
+    }
+}
+Check(SoakBarLayout.LogicalForWindow(1280, 720).Height == 1080f &&
+    Math.Abs(SoakBarLayout.LogicalForWindow(1280, 800).Height - 1200f) < 0.01f &&
+    Math.Abs(SoakBarLayout.LogicalForWindow(2560, 1080).Width - 2560f) < 0.01f,
+    "canvas_items expand gives 1080 height at 16:9, 1200 at 16:10 Deck and 2560 width on ultrawide");
+
+foreach (var lang in new[] { "zhs", "zht", "eng", "jpn" })
+{
+    var entries = SoakUiText.EntriesFor(lang);
+    Check(SoakUiText.RequiredKeys.All(k => entries.ContainsKey(k) && !string.IsNullOrWhiteSpace(entries[k])) &&
+        entries.Count == SoakUiText.RequiredKeys.Length,
+        $"soak bar localization complete for {lang}");
+    Check(entries[SoakUiText.BudgetKey].Contains("{spent}") && entries[SoakUiText.BudgetKey].Contains("{capacity}") &&
+        entries[SoakUiText.BudgetKey].Contains("{completed}") &&
+        entries[SoakUiText.NoPotencyKey].Contains("{cost}") && entries[SoakUiText.NoPotencyKey].Contains("{remaining}") &&
+        entries[SoakUiText.PotencyKey].Contains("{cost}") && entries[SoakUiText.PotencyLineKey].Contains("{cost}"),
+        $"soak bar placeholders intact for {lang}");
+    Check(entries[SoakUiText.FinishWarnKey] != entries[SoakUiText.FinishSafeKey] &&
+        entries[SoakUiText.FinishTipKey].Contains("{") == false,
+        $"finish warning vs safe-to-end hint distinct for {lang}");
+}
+Check(!SoakUiText.EntriesFor("eng").Values.Any(v =>
+    System.Text.RegularExpressions.Regex.IsMatch(v, "[\\u4e00-\\u9fff]")) &&
+    SoakUiText.EntriesFor("eng")[SoakUiText.FinishKey] != SoakUiText.EntriesFor("zhs")[SoakUiText.FinishKey] &&
+    SoakUiText.EntriesFor("eng")[SoakUiText.PickCardKey] != SoakUiText.EntriesFor("zhs")[SoakUiText.PickCardKey],
+    "English bar strings contain no hardcoded Chinese characters");
+Check(!SoakRestSiteOption.RestActionConsumed(0) && SoakRestSiteOption.RestActionConsumed(1) &&
+    SoakRestSiteOption.RestActionConsumed(3) && SoakRestSiteOption.RestActionConsumed(-1) == false,
+    "rest action consumed iff at least one card has been soaked (matches finish hint rule)");
 Check(typeof(CauldronTrialPower).GetInterfaces().Contains(typeof(ISoakPower)) &&
     ModelDb.Relic<PotionCauldronRelic>().Rarity == MegaCrit.Sts2.Core.Entities.Relics.RelicRarity.Starter,
     "relic is starter-only and boss marker is registered for localization");

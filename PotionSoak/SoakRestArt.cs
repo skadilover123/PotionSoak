@@ -8,8 +8,20 @@ internal static class SoakRestArt
     // uses the bundled cauldron independently in CauldronArt.
     public const string PortraitPath = "res://images/atlases/card_atlas.sprites/colorless/alchemize.tres";
     private static Texture2D? _icon;
-    public static Texture2D Icon => _icon ??= ResourceLoader.Load<Texture2D>(PortraitPath) ?? CauldronArt.Icon
-        ?? throw new InvalidOperationException("Neither the native Alchemize icon nor the bundled cauldron art could be loaded.");
+    private static bool _loaded;
+    public static Texture2D? Icon
+    {
+        get
+        {
+            if (_loaded) return _icon;
+            _loaded = true;
+            _icon = ResourceLoader.Load<Texture2D>(PortraitPath) ?? CauldronArt.Icon;
+            if (_icon is null)
+                Compatibility.WarnOnce("rest-art",
+                    $"原版图标 {PortraitPath} 与内嵌药水锅图标均不可用", Compatibility.ArtFallback);
+            return _icon;
+        }
+    }
 
     public static void Configure(Godot.TextureRect icon, Control outline, ShaderMaterial hsv, bool enabled)
     {

@@ -3,7 +3,7 @@
   "name": "药水浸泡",
   "author": "28032",
   "description": "Potion Cauldron：在休息处用药力浸泡卡牌，你第一次打出时触发。累计药力会带来战斗试炼与更强的Boss。与附魔互斥。",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "min_game_version": "0.115.0",
   "has_pck": false,
   "has_dll": true,
