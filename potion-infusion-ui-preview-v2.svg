@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+<defs>
+ <linearGradient id="bg" x2="0" y2="1"><stop stop-color="#111a1a"/><stop offset=".55" stop-color="#1c2820"/><stop offset="1" stop-color="#101311"/></linearGradient>
+ <linearGradient id="hud" x2="0" y2="1"><stop stop-color="#233039"/><stop offset="1" stop-color="#141c22"/></linearGradient>
+ <linearGradient id="panel" x2="0" y2="1"><stop stop-color="#27292a"/><stop offset="1" stop-color="#181a1b"/></linearGradient>
+ <linearGradient id="card" x2="0" y2="1"><stop stop-color="#4b6073"/><stop offset="1" stop-color="#202833"/></linearGradient>
+ <linearGradient id="purple" x2="0" y2="1"><stop stop-color="#a967df"/><stop offset="1" stop-color="#4d2877"/></linearGradient>
+ <filter id="shadow"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#000" flood-opacity=".65"/></filter>
+ <filter id="glow"><feGaussianBlur stdDeviation="18" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <pattern id="noise" width="90" height="90" patternUnits="userSpaceOnUse"><circle cx="10" cy="20" r="1.2" fill="#d5c89e" opacity=".12"/><circle cx="63" cy="54" r="1" fill="#fff" opacity=".08"/></pattern>
+</defs>
+<!-- game scene, inspired by the screenshot's green woodland room -->
+<rect width="1600" height="900" fill="url(#bg)"/><path d="M0 250Q160 130 340 260T690 220T1030 250T1400 180L1600 260V720Q1360 630 1150 700T710 680T300 730T0 680Z" fill="#18251b"/>
+<path d="M0 330Q150 210 275 275L225 620 0 705M1600 300Q1440 190 1330 280L1380 620 1600 725" fill="#101813" stroke="#31412c" stroke-width="18"/>
+<g fill="#34462c" opacity=".8"><path d="M80 230l50-110 48 110h-31l40 92H57l42-92z"/><path d="M1450 250l54-130 57 130h-35l42 104h-130l44-104z"/><path d="M300 300l35-90 38 90h-26l30 72h-83l30-72z"/><path d="M1280 300l38-95 40 95h-26l30 75h-90l31-75z"/></g>
+<path d="M0 720Q210 650 420 717T820 690T1210 720T1600 660V900H0Z" fill="#202820"/><path d="M0 785Q300 715 530 790T1020 765T1600 790" fill="none" stroke="#3c4431" stroke-width="4" opacity=".5"/><rect width="1600" height="900" fill="url(#noise)"/>
+<!-- familiar compact top HUD -->
+<path d="M0 0H1600V92H0Z" fill="url(#hud)" stroke="#42515a" stroke-width="3"/>
+<circle cx="42" cy="46" r="25" fill="#70563b" stroke="#c6a16b" stroke-width="3"/><path d="M30 48q12-24 27 0q-12 19-27 0" fill="#9fce7c"/><text x="100" y="59" fill="#f3e7ce" font-family="Georgia" font-size="28">♥ 80/80</text>
+<circle cx="307" cy="45" r="21" fill="#c48b26" stroke="#f2c665" stroke-width="3"/><text x="342" y="57" fill="#f3e7ce" font-family="Georgia" font-size="26">92</text>
+<rect x="478" y="18" width="100" height="57" rx="12" fill="#11171a" stroke="#53616a" stroke-width="2"/><circle cx="508" cy="46" r="19" fill="#508c43" stroke="#b9a070" stroke-width="2"/><path d="M500 33h17v9l7 8v13h-31V50l7-8z" fill="#9bcb72" stroke="#dfd0a3" stroke-width="2"/><circle cx="550" cy="46" r="19" fill="#553984" stroke="#ba8fe2" stroke-width="2"/><path d="M540 39q10-12 20 0v16q-10 8-20 0z" fill="#ad7be0"/>
+<text x="1240" y="57" fill="#efcf72" font-family="Georgia" font-size="26">◷ 00:34</text><circle cx="1515" cy="46" r="25" fill="#20272a" stroke="#7c8584" stroke-width="2"/><path d="M1505 38h20m-16 8h16m-13 8h10" stroke="#d5d0bf" stroke-width="3"/>
+<!-- title prompt -->
+<text x="800" y="160" text-anchor="middle" fill="#f0e7d6" font-family="Georgia" font-size="30" filter="url(#shadow)">我该做什么呢？</text>
+<!-- cards remain visible behind, framing the chosen card -->
+<g filter="url(#shadow)" transform="translate(0,18)">
+<g transform="translate(357 302) rotate(-8 75 120)"><rect width="150" height="248" rx="12" fill="#344f3c" stroke="#91bd6e" stroke-width="4"/><rect x="10" y="12" width="130" height="88" rx="7" fill="#778f58"/><path d="M20 93l40-59 25 35 30-43 20 67z" fill="#465d3f"/><text x="75" y="132" text-anchor="middle" fill="#f5e9bf" font-family="Georgia" font-size="18">STRIKE</text><text x="75" y="170" text-anchor="middle" fill="#ded5ba" font-family="Arial" font-size="14">Deal 6 damage.</text></g>
+<g transform="translate(1094 302) rotate(7 75 120)"><rect width="150" height="248" rx="12" fill="#275068" stroke="#75b9c8" stroke-width="4"/><rect x="10" y="12" width="130" height="88" rx="7" fill="#47849a"/><path d="M20 92q50-68 110 0" fill="#2b4351"/><text x="75" y="132" text-anchor="middle" fill="#f5e9bf" font-family="Georgia" font-size="18">DEFEND</text><text x="75" y="170" text-anchor="middle" fill="#ded5ba" font-family="Arial" font-size="14">Gain 5 Block.</text></g>
+</g>
+<!-- highlighted card centered and unobstructed -->
+<ellipse cx="800" cy="428" rx="165" ry="180" fill="#9b62c8" opacity=".2" filter="url(#glow)"/>
+<g filter="url(#shadow)"><rect x="711" y="254" width="178" height="300" rx="14" fill="url(#card)" stroke="#d8c994" stroke-width="4"/><rect x="722" y="266" width="156" height="108" rx="8" fill="url(#purple)"/><circle cx="800" cy="317" r="25" fill="#f2dca1" opacity=".78"/><path d="M730 366l35-57 24 35 29-45 52 67z" fill="#392847" opacity=".8"/><circle cx="739" cy="286" r="15" fill="#d4b979"/><text x="739" y="292" text-anchor="middle" fill="#1e2022" font-family="Arial" font-size="15" font-weight="bold">1</text><text x="800" y="409" text-anchor="middle" fill="#f5ecd8" font-family="Georgia" font-size="21">Quick Study</text><text x="800" y="452" text-anchor="middle" fill="#ece3cf" font-family="Arial" font-size="16">Draw 2 cards.</text><text x="800" y="525" text-anchor="middle" fill="#d8cda9" font-family="Arial" font-size="13" letter-spacing="2">SKILL</text></g>
+<!-- animation cue -->
+<path d="M800 578C825 635 995 670 1212 778" fill="none" stroke="#d6b5f0" stroke-width="3" stroke-dasharray="8 11" opacity=".8"/><path d="M1196 765l24 13-5-27" fill="none" stroke="#e1c6f2" stroke-width="3"/>
+<text x="1008" y="652" fill="#e4d8bd" font-family="Arial" font-size="14" opacity=".9">确认后，界面收起</text>
+<!-- compact modal anchored at bottom, leaves center free -->
+<rect x="380" y="686" width="840" height="170" rx="12" fill="#111517" fill-opacity=".96" stroke="#84714a" stroke-width="3" filter="url(#shadow)"/>
+<path d="M397 729H1203" stroke="#5a4b34"/>
+<text x="420" y="716" fill="#e0d0a3" font-family="Georgia" font-size="20" letter-spacing="2">药水浸泡</text><text x="1180" y="716" text-anchor="end" fill="#a49b89" font-family="Arial" font-size="13">已浸泡 0/2 张</text>
+<text x="420" y="759" fill="#c8c0ae" font-family="Arial" font-size="15">选择药水，悬停卡牌可预览浸泡效果</text>
+<!-- icon choices -->
+<rect x="420" y="775" width="52" height="54" rx="8" fill="#1e2820" stroke="#93b66e" stroke-width="2"/><path d="M438 781h16v8l7 8v23h-30v-23l7-8z" fill="#88bd62" stroke="#d5c99c" stroke-width="2"/><text x="486" y="798" fill="#e9e0cc" font-family="Arial" font-size="14">敏捷药水</text><text x="486" y="819" fill="#aaa28f" font-family="Arial" font-size="12">未升级：下回合获得 1 点敏捷</text>
+<rect x="746" y="775" width="52" height="54" rx="8" fill="#28202f" stroke="#b18bd2" stroke-width="2"/><path d="M758 792q14-22 28 0v24q-14 12-28 0z" fill="#9163c2" stroke="#dbc4ed" stroke-width="2"/><path d="M762 798q10-8 20 0" fill="none" stroke="#e8dcff" stroke-width="2"/><text x="812" y="798" fill="#e9e0cc" font-family="Arial" font-size="14">灵感药水</text><text x="812" y="819" fill="#c8b4d8" font-family="Arial" font-size="12">使卡牌多抽 1 张</text>
+<rect x="1050" y="776" width="132" height="48" rx="7" fill="#206c67" stroke="#8dceba" stroke-width="2"/><text x="1116" y="806" text-anchor="middle" fill="#f6f0df" font-family="Arial" font-size="15" font-weight="bold" letter-spacing="1">浸 泡</text>
+<text x="1182" y="842" text-anchor="end" fill="#948c7d" font-family="Arial" font-size="12">Esc 取消</text>
+<!-- transition state inset shows overlay hidden during return animation -->
+<rect x="1261" y="603" width="286" height="231" rx="11" fill="#111516" stroke="#c8a36c" stroke-width="2" filter="url(#shadow)"/><text x="1404" y="629" text-anchor="middle" fill="#e8d6a8" font-family="Arial" font-size="12" letter-spacing="1">确认后的动画状态</text>
+<path d="M1283 655h242" stroke="#564a35"/><g transform="translate(1360 670) scale(.62) rotate(8 89 150)" filter="url(#shadow)"><rect width="178" height="300" rx="14" fill="url(#card)" stroke="#ce9dec" stroke-width="5"/><rect x="11" y="12" width="156" height="108" rx="8" fill="url(#purple)"/><circle cx="89" cy="64" r="25" fill="#f2dca1" opacity=".78"/><text x="89" y="153" text-anchor="middle" fill="#f5ecd8" font-family="Georgia" font-size="21">Quick Study</text><text x="89" y="194" text-anchor="middle" fill="#ece3cf" font-family="Arial" font-size="16">Draw 3 cards.</text></g><path d="M1320 750q-17 25 1 49m-7-7 7 9 9-6" fill="none" stroke="#d9ba8a" stroke-width="2"/><text x="1405" y="817" text-anchor="middle" fill="#b1a58d" font-family="Arial" font-size="11">浸泡条已隐藏，卡牌飞回牌组</text>
+</svg>

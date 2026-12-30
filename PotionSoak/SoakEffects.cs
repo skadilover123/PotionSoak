@@ -1,0 +1,267 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.CardSelection;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Enchantments;
+using MegaCrit.Sts2.Core.Models.Orbs;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.ValueProps;
+
+namespace PotionSoak;
+
+public static class SoakEffects
+{
+    private static readonly Dictionary<Type, MethodInfo> UseMethods = new();
+
+    public static async Task Apply(SoakDefinition definition, PlayerChoiceContext context, CardPlay play, bool? upgradedOverride = null)
+    {
+        var player = play.Player;
+        var self = player.Creature;
+        if (self.IsDead || self.CombatState is null) return;
+        bool up = upgradedOverride ?? play.Card.IsUpgraded;
+        switch (definition.Id)
+        {
+            case 5:
+            case 6:
+            case 49:
+                if (up)
+                {
+                    if (definition.Id == 6) await PowerCmd.Apply<DexterityPower>(context, self, 1, self, null);
+                    else await PowerCmd.Apply<StrengthPower>(context, self, 1, self, null);
+                }
+                else if (definition.Id == 6) await PowerCmd.Apply<SoakDexterityNextTurnPower>(context, self, 1, self, null);
+                else await PowerCmd.Apply<SoakStrengthNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 7 when !up:
+                await PowerCmd.Apply<EnergyNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 14:
+                await UseNative(definition, context, play, NativeValues(14, up));
+                if (up && !self.IsDead) await PowerCmd.Apply<StarNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 16 when !up:
+                await PowerCmd.Apply<SoakFocusNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 30 when !up:
+                await PowerCmd.Apply<SoakCapacityNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 9:
+            case 11:
+                await UseNative(definition, context, play, NativeValues(definition.Id, up));
+                if (up && !self.IsDead)
+                {
+                    if (definition.Id == 9) await PowerCmd.Apply<SoakWeaknessPower>(context, self, 1, self, null);
+                    else await PowerCmd.Apply<SoakVulnerabilityPower>(context, self, 1, self, null);
+                }
+                return;
+            case 10:
+                foreach (var drawn in await CardPileCmd.Draw(context, 1, player))
+                    if (up) CardCmd.ApplySingleTurnRetain(drawn);
+                return;
+            case 17:
+                await CreatureCmd.GainBlock(self, Math.Floor(self.Block * (up ? 1m : 0.5m)), ValueProp.Unpowered, null);
+                return;
+            case 18:
+                await PowerCmd.Apply<ThornsPower>(context, self, up ? 3 : 1, self, null);
+                if (up) await PowerCmd.Apply<SoakTemporaryThornsPower>(context, self, 2, self, null);
+                return;
+            case 19:
+                if (up) await PowerCmd.Apply<SoakClarityPower>(context, self, 2, self, null);
+                else await PowerCmd.Apply<DrawCardsNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 20:
+                if (up) await PowerCmd.Apply<SoakRadiancePower>(context, self, 2, self, null);
+                else await PowerCmd.Apply<EnergyNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 21:
+                int upgradeCount = Math.Min(up ? 2 : 1, PileType.Hand.GetPile(player).Cards.Count(c => c.IsUpgradable));
+                if (upgradeCount > 0)
+                    foreach (var card in (await CardSelectCmd.FromHand(context, player,
+                        new CardSelectorPrefs(CardSelectorPrefs.UpgradeSelectionPrompt, upgradeCount), c => c.IsUpgradable, play.Card)).ToList())
+                        CardCmd.Upgrade(card);
+                return;
+            case 23 when !up:
+                int retainCount = Math.Min(2, PileType.Hand.GetPile(player).Cards.Count);
+                if (retainCount > 0)
+                    foreach (var card in await CardSelectCmd.FromHand(context, player,
+                        new CardSelectorPrefs(Prompt("POTION_SOAK_RETAIN"), retainCount), null, play.Card))
+                        CardCmd.ApplySingleTurnRetain(card);
+                return;
+            case 26:
+                await ExhaustHand(context, play, up ? 2 : 1);
+                return;
+            case 27:
+                foreach (var shiv in await Shiv.CreateInHand(player, 1, self.CombatState, player))
+                {
+                    CardCmd.Upgrade(shiv);
+                    if (up) CardCmd.Enchant<Inky>(shiv, 1);
+                }
+                return;
+            case 31:
+                if (up) await PowerCmd.Apply<SoakGreaterGigantificationPower>(context, self, 1, self, null);
+                else await PowerCmd.Apply<SoakGigantificationPower>(context, self, 1, self, null);
+                return;
+            case 32:
+                var choices = PotionFactory.GetPotionOptions(player).Where(p => p.CanBeGeneratedInCombat)
+                    .Select(SoakCatalog.Find).OfType<SoakDefinition>().Where(d => d.Id != 32).ToList();
+                if (choices.Count > 0)
+                    await Apply(choices[player.RunState.Rng.CombatPotionGeneration.NextInt(choices.Count)], context, play, up);
+                return;
+            case 38:
+                var generated = CardFactory.GetDistinctForCombat(player,
+                    ModelDb.CardPool<ColorlessCardPool>().GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint),
+                    1, player.RunState.Rng.CombatCardGeneration);
+                foreach (var card in generated)
+                {
+                    CardCmd.Upgrade(card);
+                    if (up) card.SetToFreeThisTurn();
+                    await CardPileCmd.AddGeneratedCardToCombat(card, PileType.Hand, player);
+                }
+                return;
+            case 39:
+                if (up) await Soul.CreateInHand(player, 1, self.CombatState, player);
+                else await PowerCmd.Apply<SoakSoulNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 40:
+                await OrbCmd.Channel<DarkOrb>(context, player);
+                if (up && player.PlayerCombatState is not null)
+                    foreach (var orb in player.PlayerCombatState.OrbQueue.Orbs.OfType<DarkOrb>().ToList())
+                        await orb.TriggerPassive(context, null);
+                return;
+            case 41:
+                await ExhaustHand(context, play, up ? 5 : 3);
+                if (!self.IsDead) await CardPileCmd.Draw(context, up ? 5 : 3, player);
+                return;
+            case 44:
+                var discard = PileType.Discard.GetPile(player);
+                if (discard.IsEmpty) return;
+                var recalled = up
+                    ? (await CardSelectCmd.FromCombatPile(context, discard, player,
+                        new CardSelectorPrefs(Prompt("POTION_SOAK_RECALL"), 1))).FirstOrDefault()
+                    : discard.Cards[player.RunState.Rng.CombatCardGeneration.NextInt(discard.Cards.Count)];
+                if (recalled is not null) await CardPileCmd.Add(recalled, PileType.Hand);
+                return;
+            case 45:
+                var draw = PileType.Draw.GetPile(player);
+                int arrangeCount = Math.Min(up ? 2 : 1, draw.Cards.Count);
+                if (arrangeCount == 0) return;
+                var arranged = (await CardSelectCmd.FromCombatPile(context, draw, player,
+                    new CardSelectorPrefs(Prompt("POTION_SOAK_TOPDECK"), arrangeCount))).ToList();
+                foreach (var card in arranged.AsEnumerable().Reverse())
+                    draw.MoveToTopInternal(card);
+                return;
+            case 46:
+                var discounted = (await CardSelectCmd.FromHand(context, player,
+                    new CardSelectorPrefs(Prompt("POTION_SOAK_DISCOUNT"), 1),
+                    c => !c.EnergyCost.CostsX && c.EnergyCost.GetWithModifiers(CostModifiers.All) > 0, play.Card)).FirstOrDefault();
+                if (discounted is not null)
+                {
+                    if (up) discounted.SetToFreeThisTurn();
+                    else discounted.EnergyCost.AddThisTurnOrUntilPlayed(-1);
+                    discounted.InvokeEnergyCostChanged();
+                }
+                return;
+            case 48:
+                int protection = up ? 50 : 30;
+                int current = self.GetPower<SoakProtectionPower>()?.Amount ?? 0;
+                if (protection > current)
+                    await PowerCmd.Apply<SoakProtectionPower>(context, self, protection - current, self, null);
+                return;
+            case 50:
+                var type = new[] { CardType.Attack, CardType.Skill, CardType.Power }[player.RunState.Rng.CombatCardGeneration.NextInt(3)];
+                var cards = CardFactory.GetDistinctForCombat(player,
+                    player.Character.CardPool.GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint).Where(c => c.Type == type),
+                    1, player.RunState.Rng.CombatCardGeneration);
+                foreach (var card in cards)
+                {
+                    if (up) card.SetToFreeThisTurn();
+                    await CardPileCmd.AddGeneratedCardToCombat(card, PileType.Hand, player);
+                }
+                return;
+            case 51:
+                var enemy = EnemyTarget(play, randomOnly: !up);
+                if (enemy is not null)
+                {
+                    await PowerCmd.Apply<WeakPower>(context, enemy, 1, self, null);
+                    await PowerCmd.Apply<VulnerablePower>(context, enemy, 1, self, null);
+                }
+                return;
+        }
+        await UseNative(definition, context, play, NativeValues(definition.Id, up));
+    }
+
+    public static IReadOnlyList<KeyValuePair<string, decimal>> NativeValues(int id, bool up) => id switch
+    {
+        1 => V("Damage", up ? 6 : 4), 2 => V("Block", up ? 6 : 4), 3 => V("Damage", up ? 10 : 7),
+        4 => V("StrengthPower", up ? 3 : 2), 7 => V("Energy", up ? 1 : 0),
+        8 => V("DexterityPower", up ? 3 : 2), 9 => V("WeakPower", 1), 11 => V("VulnerablePower", 1),
+        12 => V("HealPercent", up ? 8 : 5), 13 => V("PoisonPower", up ? 4 : 3), 14 => V("Stars", 1),
+        15 => V("DoomPower", up ? 18 : 12), 16 => V("FocusPower", up ? 1 : 0),
+        22 => V("PlatingPower", up ? 4 : 3), 23 => V("Repeat", 1), 24 => V("Demise", up ? 5 : 3),
+        25 => V("RegenPower", up ? 3 : 2), 28 => V("Forge", up ? 8 : 5), 29 => V("Summon", up ? 8 : 5),
+        30 => V("Repeat", up ? 1 : 0), 33 => V("Repeat", up ? 2 : 1), 34 => V("Repeat", up ? 2 : 1),
+        35 => V("StrengthPower", up ? 4 : 3), 36 => V("Block", up ? 6 : 4), 37 => V("Cards", up ? 3 : 2),
+        42 => V("Damage", up ? 6 : 4), 43 => V("Damage", up ? 8 : 5), 47 => V("AimPower", up ? 11 : 7),
+        _ => []
+    };
+
+    private static KeyValuePair<string, decimal>[] V(string key, decimal value) => [new(key, value)];
+    private static MegaCrit.Sts2.Core.Localization.LocString Prompt(string key) => new("rest_site_ui", key);
+
+    public static Creature? EnemyTarget(CardPlay play, bool randomOnly = false)
+    {
+        var enemies = play.Player.Creature.CombatState?.HittableEnemies;
+        if (enemies is null || enemies.Count == 0) return null;
+        return !randomOnly && play.Target is { IsHittable: true } original && enemies.Contains(original)
+            ? original : enemies[play.Player.RunState.Rng.CombatTargets.NextInt(enemies.Count)];
+    }
+
+    public static async Task UseNative(SoakDefinition definition, PlayerChoiceContext context,
+        CardPlay play, IReadOnlyList<KeyValuePair<string, decimal>>? values = null)
+    {
+        var potion = definition.Potion.ToMutable();
+        potion.Owner = play.Player;
+        if (values is not null)
+            foreach (var value in values) potion.DynamicVars[value.Key].BaseValue = value.Value;
+        Creature? target = play.Player.Creature;
+        if (potion.TargetType == TargetType.AnyEnemy)
+        {
+            target = EnemyTarget(play);
+            if (target is null) return;
+        }
+        else if (potion.TargetType == TargetType.AllEnemies || potion.TargetType == TargetType.None) target = null;
+        if (!UseMethods.TryGetValue(potion.GetType(), out var method))
+            UseMethods[potion.GetType()] = method = AccessTools.Method(potion.GetType(), "OnUse")
+                ?? throw new MissingMethodException(potion.GetType().FullName, "OnUse");
+        // A card effect must not consume another potion or trigger potion-use relics.
+        context.PushModel(potion);
+        try
+        {
+            var task = (Task?)method.Invoke(potion, [context, target]);
+            if (task is not null) await task;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+        finally { context.PopModel(potion); }
+    }
+
+    private static async Task ExhaustHand(PlayerChoiceContext context, CardPlay play, int requested)
+    {
+        int count = Math.Min(requested, PileType.Hand.GetPile(play.Player).Cards.Count);
+        if (count == 0) return;
+        var selected = (await CardSelectCmd.FromHand(context, play.Player,
+            new CardSelectorPrefs(CardSelectorPrefs.ExhaustSelectionPrompt, count), null, play.Card)).ToList();
+        foreach (var card in selected) await CardCmd.Exhaust(context, card);
+    }
+}

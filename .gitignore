@@ -1,0 +1,7 @@
+.reference/
+**/bin/
+**/obj/
+dist/
+workshop/PotionSoak/content/
+*.log
+*.user
