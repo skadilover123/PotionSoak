@@ -57,6 +57,7 @@ internal static class SoakText
             ["POTION_SOAK_RECALL"] = "选择1张弃牌加入手牌，不改变耗能",
             ["POTION_SOAK_TOPDECK"] = "选择{Amount}张牌置于抽牌堆顶",
             ["POTION_SOAK_DISCOUNT"] = "选择1张非X费手牌，降低本回合耗能",
+            ["POTION_SOAK_DISCARD"] = "选择{Amount}张牌丢弃",
             ["POTION_SOAK_PICK_CARD"] = "选择1张可浸泡的牌"
         });
         SoakUiText.Install();

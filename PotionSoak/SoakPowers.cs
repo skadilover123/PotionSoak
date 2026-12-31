@@ -76,6 +76,147 @@ public sealed class SoakCapacityNextTurnPower : SoakNextTurnPower
     }
 }
 
+public sealed class SoakDistilledChaosNextTurnPower : PowerModel, ISoakPower
+{
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<DrawCardsNextTurnPower>();
+    public IReadOnlyList<(string, string)> Localization =>
+        [("title", "浸泡·下回合自动打出"), ("description", "下个回合开始时，自动打出你抽牌堆顶部的{Amount}张牌。")];
+    public override async Task AfterAutoPrePlayPhaseEntered(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player != Owner.Player || AmountOnTurnStart == 0) return;
+        int amount = Amount;
+        await PowerCmd.Remove(this);
+        if (!Owner.IsDead)
+            await CardPileCmd.AutoPlayFromDrawPile(choiceContext, player, amount, CardPilePosition.Top, forceExhaust: false);
+    }
+}
+
+public abstract class SoakDuplicatorPowerBase : PowerModel, ISoakPower
+{
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<DuplicationPower>();
+    protected abstract int MaxCost { get; }
+    public IReadOnlyList<(string, string)> Localization =>
+        [("title", $"浸泡·复制（耗能≤{MaxCost}）"), ("description", $"本回合，你打出的下一张耗能不高于{MaxCost}的牌会额外打出一次。")];
+    public override int ModifyCardPlayCount(CardModel card, Creature? target, int playCount) =>
+        card.Owner.Creature == Owner && SoakEffects.DuplicationCost(card) <= MaxCost ? playCount + 1 : playCount;
+    public override async Task AfterModifyingCardPlayCount(CardModel card) => await PowerCmd.Decrement(this);
+    public override async Task AfterSideTurnEnd(PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)
+    {
+        if (participants.Contains(Owner)) await PowerCmd.Remove(this);
+    }
+}
+
+public sealed class SoakDuplicatorPower : SoakDuplicatorPowerBase
+{
+    protected override int MaxCost => 1;
+}
+
+public sealed class SoakDuplicatorPlusPower : SoakDuplicatorPowerBase
+{
+    protected override int MaxCost => 2;
+}
+
+public abstract class SoakFairyGuardBase : PowerModel, ISoakPower
+{
+    public const decimal BaseBlockPercent = 12m;
+    public const decimal UpgradedBlockPercent = 18m;
+
+    // Counter stacking shares one expiry and one charge per lethal hit. Upgraded
+    // charges are consumed first; every charge grants block from its own tier.
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<BufferPower>();
+    public abstract IReadOnlyList<(string, string)> Localization { get; }
+    public override async Task AfterPlayerTurnStartEarly(PlayerChoiceContext context, Player player)
+    {
+        if (player == Owner.Player) await PowerCmd.Remove(this);
+    }
+    public static decimal BlockAmount(int maxHp, bool upgraded) =>
+        Math.Floor(Math.Max(0, maxHp) * (upgraded ? UpgradedBlockPercent : BaseBlockPercent) / 100m);
+    protected async Task PreserveAtOne(Creature creature, bool upgraded)
+    {
+        if (creature != Owner) return;
+        await CreatureCmd.Heal(creature, Math.Max(0m, 1m - creature.CurrentHp));
+        decimal block = BlockAmount(Owner.MaxHp, upgraded);
+        if (block > 0m) await CreatureCmd.GainBlock(Owner, block, ValueProp.Unpowered, null);
+        await PowerCmd.Decrement(this);
+    }
+}
+
+public sealed class SoakFairyGuardPower : SoakFairyGuardBase
+{
+    public override IReadOnlyList<(string, string)> Localization =>
+        [("title", "浸泡·瓶中精灵"), ("description", "在你的下个回合开始前，接下来{Amount}次受到致命伤害时，将生命值保留在1点；每次触发时获得相当于最大生命值12%的格挡。")];
+    public override bool ShouldDie(Creature creature) =>
+        creature != Owner || Owner.GetPower<SoakFairyGuardPlusPower>() is not null;
+    public override Task AfterPreventingDeath(Creature creature) => PreserveAtOne(creature, false);
+}
+
+public sealed class SoakFairyGuardPlusPower : SoakFairyGuardBase
+{
+    public override IReadOnlyList<(string, string)> Localization =>
+        [("title", "浸泡·瓶中精灵+"), ("description", "在你的下个回合开始前，接下来{Amount}次受到致命伤害时，将生命值保留在1点；每次触发时获得相当于最大生命值18%的格挡。")];
+    public override bool ShouldDie(Creature creature) => creature != Owner;
+    public override Task AfterPreventingDeath(Creature creature) => PreserveAtOne(creature, true);
+}
+
+public abstract class SoakSoldiersStewPowerBase : PowerModel, ISoakPower
+{
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<SwordSagePower>();
+    public abstract IReadOnlyList<(string, string)> Localization { get; }
+    public override Task AfterPowerAmountChanged(PlayerChoiceContext choiceContext, PowerModel power, decimal amount, Creature? applier, CardModel? cardSource)
+    {
+        if (power != this) return Task.CompletedTask;
+        foreach (var card in Owner.Player?.PlayerCombatState?.AllCards ?? Array.Empty<CardModel>())
+            AddReplay(card, (int)amount);
+        return Task.CompletedTask;
+    }
+    public override Task AfterCardEnteredCombat(CardModel card)
+    {
+        if (!card.IsClone) AddReplay(card, Amount);
+        return Task.CompletedTask;
+    }
+    public override Task AfterRemoved(Creature oldOwner)
+    {
+        foreach (var card in oldOwner.Player?.PlayerCombatState?.AllCards ?? Array.Empty<CardModel>())
+            AddReplay(card, -Amount);
+        return Task.CompletedTask;
+    }
+    public override async Task BeforeCardPlayed(CardPlay cardPlay)
+    {
+        if (ExpiresOn(cardPlay)) await PowerCmd.Remove(this);
+    }
+    protected abstract bool ExpiresOn(CardPlay cardPlay);
+    private void AddReplay(CardModel card, int amount)
+    {
+        if (amount == 0 || card.Owner != Owner.Player || !card.Tags.Contains(CardTag.Strike)) return;
+        card.BaseReplayCount += amount;
+    }
+}
+
+public sealed class SoakSoldiersStewPower : SoakSoldiersStewPowerBase
+{
+    public override IReadOnlyList<(string, string)> Localization =>
+        [("title", "浸泡·士兵炖汤"), ("description", "本场战斗中，所有名字含“打击”的牌获得重放：{Amount}。当你打出非攻击牌时失效。")];
+    protected override bool ExpiresOn(CardPlay cardPlay) =>
+        cardPlay.Card.Owner.Creature == Owner && cardPlay.Card.Type != CardType.Attack;
+}
+
+public sealed class SoakSoldiersStewPlusPower : SoakSoldiersStewPowerBase
+{
+    public override IReadOnlyList<(string, string)> Localization =>
+        [("title", "浸泡·士兵炖汤+"), ("description", "本场战斗中，所有名字含“打击”的牌获得重放：{Amount}。当你打出不含“打击”的攻击牌时失效。")];
+    protected override bool ExpiresOn(CardPlay cardPlay) =>
+        cardPlay.Card.Owner.Creature == Owner && cardPlay.Card.Type == CardType.Attack &&
+        !cardPlay.Card.Tags.Contains(CardTag.Strike);
+}
+
 public sealed class SoakProtectionPower : PowerModel, ISoakPower
 {
     public override PowerType Type => PowerType.Buff;
@@ -127,6 +268,37 @@ public sealed class SoakTemporaryThornsPower : PowerModel, ISoakPower
         await PowerCmd.Remove(this);
         if (Owner.GetPower<ThornsPower>() is { } thorns)
             await PowerCmd.ModifyAmount(context, thorns, -Math.Min(amount, thorns.Amount), Owner, null);
+    }
+}
+
+public sealed class SoakTemporarySlipperyPower : PowerModel, ISoakPower
+{
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<SlipperyPower>();
+    public IReadOnlyList<(string, string)> Localization => [("title", "浸泡·临时滑溜"), ("description", "下个回合开始时失去{Amount}层滑溜。")];
+    public override async Task AfterPlayerTurnStartEarly(PlayerChoiceContext context, Player player)
+    {
+        if (player != Owner.Player) return;
+        int amount = Amount;
+        await PowerCmd.Remove(this);
+        if (Owner.GetPower<SlipperyPower>() is { } slippery)
+            await PowerCmd.ModifyAmount(context, slippery, -Math.Min(amount, slippery.Amount), Owner, null);
+    }
+}
+
+public sealed class SoakTemporaryDexterityLossPower : PowerModel, ISoakPower
+{
+    public override PowerType Type => PowerType.Buff;
+    public override PowerStackType StackType => PowerStackType.Counter;
+    public PowerModel IconPower => ModelDb.Power<DexterityPower>();
+    public IReadOnlyList<(string, string)> Localization => [("title", "浸泡·临时敏捷流失"), ("description", "下个回合开始时失去{Amount}点敏捷。")];
+    public override async Task AfterPlayerTurnStartEarly(PlayerChoiceContext context, Player player)
+    {
+        if (player != Owner.Player) return;
+        int amount = Amount;
+        await PowerCmd.Remove(this);
+        if (!Owner.IsDead) await PowerCmd.Apply<DexterityPower>(context, Owner, -amount, Owner, null);
     }
 }
 

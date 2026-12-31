@@ -21,9 +21,9 @@ AssemblyLoadContext.Default.Resolving += (_, name) => {
 int checks = 0;
 TestMode.IsOn = true;
 var all = SoakCatalog.All;
-Check(all.Count == 51 && all.Select(d => d.Id).Distinct().Count() == 51, "51 unique effects");
+Check(all.Count == 67 && all.Select(d => d.Id).Distinct().Count() == 67, "67 unique effects");
 var types = all.Select(d => d.PotionType).Concat(all.Select(d => d.EnchantmentType))
-    .Concat(new[] { typeof(StrikeIronclad), typeof(DefendIronclad), typeof(Sharp), typeof(MegaCrit.Sts2.Core.Models.Enchantments.Inky), typeof(MegaCrit.Sts2.Core.Models.Powers.FocusPower), typeof(MegaCrit.Sts2.Core.Models.Powers.LoopPower) })
+    .Concat(new[] { typeof(StrikeIronclad), typeof(DefendIronclad), typeof(Sharp), typeof(Cascade), typeof(MegaCrit.Sts2.Core.Models.Enchantments.Inky), typeof(MegaCrit.Sts2.Core.Models.Powers.FocusPower), typeof(MegaCrit.Sts2.Core.Models.Powers.LoopPower), typeof(MegaCrit.Sts2.Core.Models.Powers.SlipperyPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DexterityPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DrawCardsNextTurnPower), typeof(MegaCrit.Sts2.Core.Models.Powers.BufferPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DuplicationPower), typeof(MegaCrit.Sts2.Core.Models.Powers.SwordSagePower) })
     .Concat(new[] { typeof(PotionCauldronRelic), typeof(DeprecatedRelicPool), typeof(MegaCrit.Sts2.Core.Models.Relics.DeprecatedRelic), typeof(MegaCrit.Sts2.Core.Models.Powers.ArtifactPower), typeof(MegaCrit.Sts2.Core.Models.Relics.MysticLighter) })
     .Concat(typeof(ModEntry).Assembly.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t))).ToArray();
 ModelDb.Init(types);
@@ -96,7 +96,7 @@ foreach (var definition in all)
     var expectedTrigger = definition.Id == 49 ? "每回合首次打出时" : "你第一次打出时";
     Check(enchant.TriggerText == expectedTrigger, $"trigger wording {definition.Id}");
     if (definition.Id == 49)
-        Check(enchant.TriggerText + "，" + definition.Effect == "每回合首次打出时，下个回合开始时获得1点力量。",
+        Check(enchant.TriggerText + "，" + definition.Effect == "每回合首次打出时，在下个回合开始时获得1点力量。",
             "Mazaleth base wording uses the concise delayed-strength sentence");
     Check(enchant.Localization.Any(entry => entry.Item1 == "extraCardText" &&
         entry.Item2 == expectedTrigger + "，{SoakEffect}"), $"localized trigger prefix {definition.Id}");
@@ -202,11 +202,30 @@ foreach (var definition in all)
     Check(((SoakedEnchantment)replacement.Enchantment!).Used && ((SoakedEnchantment)replacement.Enchantment!).CurrentEffect == definition.Effect, $"transform selects new card tier without refreshing {definition.Id}");
 }
 var distilledChaos = SoakCatalog.Get(34);
-Check(distilledChaos.EffectFor(false) == "打出你抽牌堆顶部的1张牌。" && distilledChaos.EffectFor(true) == "打出你抽牌堆顶部的2张牌。", "distilled chaos upgrade plays two cards");
-Check(SoakEffects.NativeValues(34, false).Single() is { Key: "Repeat", Value: 1 } && SoakEffects.NativeValues(34, true).Single() is { Key: "Repeat", Value: 2 }, "native distilled chaos repeat follows card tier");
+Check(distilledChaos.EffectFor(false) == "打出你抽牌堆顶部的1张牌。" &&
+    distilledChaos.EffectFor(true) == "打出你抽牌堆顶部的1张牌。在下个回合开始时，再打出你抽牌堆顶部的1张牌。",
+    "distilled chaos upgrade splits one card now and one next turn");
+Check(SoakEffects.NativeValues(34, false).Count == 0 && SoakEffects.NativeValues(34, true).Count == 0,
+    "distilled chaos uses custom split-turn auto-play");
+Check(typeof(SoakDistilledChaosNextTurnPower).GetMethod(nameof(PowerModel.AfterAutoPrePlayPhaseEntered))?.DeclaringType ==
+    typeof(SoakDistilledChaosNextTurnPower), "delayed distilled chaos resolves at next turn's auto-pre-play phase");
 Check(SoakCatalog.Get(32).EffectFor(true).Contains("一种") && !SoakCatalog.Get(32).EffectFor(true).Contains("两种"), "upgraded chaos triggers one upgraded effect");
 Check(new[] { 7, 16, 30 }.All(id => SoakCatalog.Get(id).Effect.Contains("在下个回合开始时") && SoakEffects.NativeValues(id, false).Single().Value == 0), "base gains are delayed, not zero");
-Check(SoakCatalog.All.Count(d => d.UpgradedEffect is not null) == 51, "51 upgrade definitions");
+Check(SoakCatalog.All.Count(d => d.UpgradedEffect is not null) == 67, "67 upgrade definitions");
+Check(SoakEffects.NativeValues(53, false).Single() is { Key: "Cards", Value: 2 } &&
+    SoakEffects.NativeValues(53, true).Single() is { Key: "Cards", Value: 3 }, "bottled potential draws 2/3 cards");
+Check(SoakEffects.NativeValues(56, false).Single() is { Key: "MaxHp", Value: 1 } &&
+    SoakEffects.NativeValues(56, true).Single() is { Key: "MaxHp", Value: 2 }, "fruit juice grants 1/2 max HP");
+Check(SoakEffects.DuplicationCost(ModelDb.Card<StrikeIronclad>().ToMutable()) == 1 &&
+    SoakEffects.DuplicationCost(ModelDb.Card<Cascade>().ToMutable()) == 0,
+    "duplication treats X-cost cards as cost 0 for its next-card gate");
+Check(SoakCatalog.Get(54).Effect == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。" &&
+    SoakCatalog.Get(54).EffectFor(true) == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。这张牌在本回合可以免费打出。",
+    "bottled song adds one melody card at both tiers and only makes it free when upgraded");
+Check(SoakCatalog.Get(59).Effect.Contains("在下个回合开始时，失去1层滑溜并失去1点敏捷") &&
+    SoakCatalog.Get(59).EffectFor(true).Contains("在下个回合开始时，失去1层滑溜") &&
+    !SoakCatalog.Get(59).EffectFor(true).Contains("敏捷"),
+    "ghost loses slippery at next turn start and base also loses 1 dexterity");
 string TierMeaning(string? text) => string.Concat((text ?? "").Where(char.IsLetterOrDigit));
 var repeatedTiers = all.Where(d => TierMeaning(d.Effect) == TierMeaning(d.UpgradedEffect)).Select(d => d.Name).ToList();
 Check(repeatedTiers.Count == 0, $"no repeated base/upgraded soak effect: {string.Join("、", repeatedTiers)}");
@@ -215,8 +234,40 @@ Check(ModelDb.Power<SoakClarityPower>().InstanceType == MegaCrit.Sts2.Core.Entit
 Check(ModelDb.Power<SoakRadiancePower>().InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced, "independent two-turn energy durations");
 foreach (var power in new[] {
     (ISoakPower)ModelDb.Power<SoakFocusNextTurnPower>().ToMutable(),
-    (ISoakPower)ModelDb.Power<SoakCapacityNextTurnPower>().ToMutable() })
+    (ISoakPower)ModelDb.Power<SoakCapacityNextTurnPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakTemporarySlipperyPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakTemporaryDexterityLossPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakDistilledChaosNextTurnPower>().ToMutable() })
     Check(power.IconPower is not null && power.Localization.Any(entry => entry.Item1 == "description" && entry.Item2.Contains("{Amount}")) && power is MegaCrit.Sts2.Core.Models.PowerModel { Type: MegaCrit.Sts2.Core.Entities.Powers.PowerType.Buff, StackType: MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Counter }, "delayed focus/capacity power metadata, icon, and description");
+Check(typeof(SoakTemporarySlipperyPower).GetMethod(nameof(PowerModel.AfterPlayerTurnStartEarly))?.DeclaringType == typeof(SoakTemporarySlipperyPower) &&
+    typeof(SoakTemporaryDexterityLossPower).GetMethod(nameof(PowerModel.AfterPlayerTurnStartEarly))?.DeclaringType == typeof(SoakTemporaryDexterityLossPower),
+    "ghost expiry powers run at the next player turn start");
+foreach (var power in new[] {
+    (ISoakPower)ModelDb.Power<SoakDuplicatorPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakDuplicatorPlusPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakFairyGuardPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakFairyGuardPlusPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakSoldiersStewPower>().ToMutable(),
+    (ISoakPower)ModelDb.Power<SoakSoldiersStewPlusPower>().ToMutable() })
+    Check(power.IconPower is not null && power.Localization.All(entry => !string.IsNullOrWhiteSpace(entry.Item2)),
+        $"new potion power metadata: {power.GetType().Name}");
+var fairyBasePower = (ISoakPower)ModelDb.Power<SoakFairyGuardPower>().ToMutable();
+var fairyPlusPower = (ISoakPower)ModelDb.Power<SoakFairyGuardPlusPower>().ToMutable();
+Check(fairyBasePower is PowerModel { Type: MegaCrit.Sts2.Core.Entities.Powers.PowerType.Buff, StackType: MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Counter } &&
+    fairyPlusPower is PowerModel { Type: MegaCrit.Sts2.Core.Entities.Powers.PowerType.Buff, StackType: MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Counter } &&
+    fairyBasePower.Localization.Single(entry => entry.Item1 == "description").Item2.Contains("接下来{Amount}次") &&
+    fairyBasePower.Localization.Single(entry => entry.Item1 == "description").Item2.Contains("12%的格挡") &&
+    fairyPlusPower.Localization.Single(entry => entry.Item1 == "description").Item2.Contains("18%的格挡"),
+    "fairy guard stacks charges and reports 12%/18% max HP block");
+Check(SoakFairyGuardBase.BlockAmount(50, false) == 6m && SoakFairyGuardBase.BlockAmount(50, true) == 9m &&
+    SoakFairyGuardBase.BlockAmount(101, false) == 12m && SoakFairyGuardBase.BlockAmount(101, true) == 18m &&
+    SoakFairyGuardBase.BlockAmount(5, false) == 0m,
+    "fairy guard block is 12%/18% of max HP, rounding down");
+Check(typeof(SoakDuplicatorPowerBase).GetMethod(nameof(PowerModel.ModifyCardPlayCount))?.DeclaringType == typeof(SoakDuplicatorPowerBase) &&
+    typeof(SoakFairyGuardPower).GetMethod(nameof(PowerModel.ShouldDie))?.DeclaringType == typeof(SoakFairyGuardPower) &&
+    typeof(SoakFairyGuardPlusPower).GetMethod(nameof(PowerModel.AfterPreventingDeath))?.DeclaringType == typeof(SoakFairyGuardPlusPower) &&
+    typeof(SoakSoldiersStewPowerBase).GetMethod(nameof(PowerModel.BeforeCardPlayed))?.DeclaringType == typeof(SoakSoldiersStewPowerBase),
+    "duplication, fairy guard and stew powers override expected hooks");
 Check(HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => m.DeclaringType == typeof(MegaCrit.Sts2.Core.Models.Powers.WeakPower)), "weak multiplier Harmony target");
 Check(HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => m.DeclaringType == typeof(MegaCrit.Sts2.Core.Models.Powers.VulnerablePower)), "vulnerable multiplier Harmony target");
 // Compare the shipped definitions with the human-edited design, including all blanks.
@@ -229,7 +280,10 @@ foreach (var row in designRows)
 {
     var definition = all.SingleOrDefault(d => d.Name == row[1]);
     if (row[3].Length == 0) Check(definition is null, $"blank potion remains unsupported: {row[1]}");
-    else Check(definition is not null && definition.Effect == row[3] && (definition.UpgradedEffect ?? "") == row[4], $"implementation matches design: {row[1]}");
+    else Check(definition is not null &&
+        definition.Effect == row[3].Replace("<br>", "\n") &&
+        (definition.UpgradedEffect ?? "") == row[4].Replace("<br>", "\n"),
+        $"implementation matches design: {row[1]}");
 }
 // Exercise real damage methods and expiry hooks in a managed combat state.
 var waitPatch = new HarmonyLib.Harmony("PotionSoak.ManagedTests");
@@ -315,10 +369,14 @@ foreach (var definition in all)
         MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Common => 2,
         MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Uncommon => 3,
         MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Rare => 4,
+        MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Event => 3,
         _ => 2
     };
     Check(CauldronRules.Potency(definition.Potion) == expected, $"potion potency by rarity {definition.Id}");
 }
+Check(CauldronRules.Potency(MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Event) == 3 &&
+    CauldronRules.Potency(MegaCrit.Sts2.Core.Entities.Potions.PotionRarity.Token) == 2,
+    "event potions cost 3 potency and tokens stay at 2");
 Check(new[] { 0, 5, 6, 11, 12, 17, 18, 100 }.Select(CauldronRules.TierFor).SequenceEqual(new[] { 0, 0, 1, 1, 2, 2, 3, 3 }),
     "non-stacking tier thresholds at 6, 12 and 18");
 Check(CauldronRules.BossArtifact(0) == 0 && CauldronRules.BossArtifact(1) == 1 && CauldronRules.BossArtifact(2) == 2 &&
@@ -452,7 +510,7 @@ Check(HarmonyLib.Harmony.GetAllPatchedMethods().Any(m => m.DeclaringType == type
 Check(typeof(ModEntry).Assembly.GetManifestResourceNames().Contains("PotionSoak.Assets.potion_cauldron.png"),
     "potion cauldron art is embedded in the mod DLL under its English resource name");
 waitPatch.UnpatchAll("PotionSoak.ManagedTests");
-Console.WriteLine($"PASS: {checks} checks. 51 potion models, no soak glow, mutual exclusion, serialization, copying, first-play gray status, transformation inheritance, base/upgraded tiers, design parity, delayed stacking, cauldron budget/scaling, embedded art, parameter keys and Harmony targets.");
+Console.WriteLine($"PASS: {checks} checks. 67 potion models, no soak glow, mutual exclusion, serialization, copying, first-play gray status, transformation inheritance, base/upgraded tiers, design parity, delayed stacking, cauldron budget/scaling, embedded art, parameter keys and Harmony targets.");
 
 CardPlay Play(CardModel card)
 {

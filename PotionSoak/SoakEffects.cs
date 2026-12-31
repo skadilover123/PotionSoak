@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
@@ -115,6 +116,11 @@ public static class SoakEffects
                 if (choices.Count > 0)
                     await Apply(choices[player.RunState.Rng.CombatPotionGeneration.NextInt(choices.Count)], context, play, up);
                 return;
+            case 34:
+                if (up && !self.IsDead)
+                    await PowerCmd.Apply<SoakDistilledChaosNextTurnPower>(context, self, 1, self, null);
+                await CardPileCmd.AutoPlayFromDrawPile(context, player, 1, CardPilePosition.Top, forceExhaust: false);
+                return;
             case 38:
                 var generated = CardFactory.GetDistinctForCombat(player,
                     ModelDb.CardPool<ColorlessCardPool>().GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint),
@@ -194,6 +200,51 @@ public static class SoakEffects
                     await PowerCmd.Apply<VulnerablePower>(context, enemy, 1, self, null);
                 }
                 return;
+            case 52:
+                await PlayerCmd.GainEnergy(up ? 2 : 1, player);
+                if (!self.IsDead) await CardPileCmd.Draw(context, up ? 3 : 2, player);
+                return;
+            case 54:
+                await AddSongCard(context, player, up);
+                return;
+            case 55:
+                await AddEuphoriaCards(context, player, up ? 2 : 1);
+                return;
+            case 57:
+                await PowerCmd.Apply<FlexPotionPower>(context, self, up ? 2 : 1, self, null);
+                await PowerCmd.Apply<SpeedPotionPower>(context, self, up ? 2 : 1, self, null);
+                return;
+            case 58:
+                await DiscardThenDraw(context, player, up ? 2 : 1, play.Card);
+                return;
+            case 59:
+                await PowerCmd.Apply<SlipperyPower>(context, self, 1, self, null);
+                await PowerCmd.Apply<SoakTemporarySlipperyPower>(context, self, 1, self, null);
+                if (!up) await PowerCmd.Apply<SoakTemporaryDexterityLossPower>(context, self, 1, self, null);
+                return;
+            case 60:
+            case 61:
+            case 62:
+            case 63:
+                await AddRandomTypedCard(context, player, definition.Id, up);
+                return;
+            case 64:
+                await CardPileCmd.Draw(context, 1, player);
+                if (up && !self.IsDead)
+                    await PowerCmd.Apply<EnergyNextTurnPower>(context, self, 1, self, null);
+                return;
+            case 65:
+                if (up) await PowerCmd.Apply<SoakDuplicatorPlusPower>(context, self, 1, self, null);
+                else await PowerCmd.Apply<SoakDuplicatorPower>(context, self, 1, self, null);
+                return;
+            case 66:
+                if (up) await PowerCmd.Apply<SoakFairyGuardPlusPower>(context, self, 1, self, null);
+                else await PowerCmd.Apply<SoakFairyGuardPower>(context, self, 1, self, null);
+                return;
+            case 67:
+                if (up) await PowerCmd.Apply<SoakSoldiersStewPlusPower>(context, self, 1, self, null);
+                else await PowerCmd.Apply<SoakSoldiersStewPower>(context, self, 1, self, null);
+                return;
         }
         await UseNative(definition, context, play, NativeValues(definition.Id, up));
     }
@@ -207,14 +258,18 @@ public static class SoakEffects
         15 => V("DoomPower", up ? 18 : 12), 16 => V("FocusPower", up ? 1 : 0),
         22 => V("PlatingPower", up ? 4 : 3), 23 => V("Repeat", 1), 24 => V("Demise", up ? 5 : 3),
         25 => V("RegenPower", up ? 3 : 2), 28 => V("Forge", up ? 8 : 5), 29 => V("Summon", up ? 8 : 5),
-        30 => V("Repeat", up ? 1 : 0), 33 => V("Repeat", up ? 2 : 1), 34 => V("Repeat", up ? 2 : 1),
+        30 => V("Repeat", up ? 1 : 0), 33 => V("Repeat", up ? 2 : 1),
         35 => V("StrengthPower", up ? 4 : 3), 36 => V("Block", up ? 6 : 4), 37 => V("Cards", up ? 3 : 2),
         42 => V("Damage", up ? 6 : 4), 43 => V("Damage", up ? 8 : 5), 47 => V("AimPower", up ? 11 : 7),
+        53 => V("Cards", up ? 3 : 2), 56 => V("MaxHp", up ? 2 : 1),
         _ => []
     };
 
     private static KeyValuePair<string, decimal>[] V(string key, decimal value) => [new(key, value)];
     private static MegaCrit.Sts2.Core.Localization.LocString Prompt(string key) => new("rest_site_ui", key);
+
+    public static int DuplicationCost(CardModel card) => card.EnergyCost.CostsX
+        ? 0 : Math.Max(0, card.EnergyCost.GetWithModifiers(CostModifiers.All));
 
     public static Creature? EnemyTarget(CardPlay play, bool randomOnly = false)
     {
@@ -254,6 +309,58 @@ public static class SoakEffects
             throw;
         }
         finally { context.PopModel(potion); }
+    }
+
+    private static async Task AddSongCard(PlayerChoiceContext context, Player player, bool free)
+    {
+        var tags = new[] { CardTag.Wah, CardTag.Cho, CardTag.Ki };
+        var pool = player.UnlockState.CharacterCardPools
+            .SelectMany(pool => pool.GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint))
+            .Where(card => card.Tags.Any(tags.Contains));
+        var generated = CardFactory.GetDistinctForCombat(player, pool, 1, player.RunState.Rng.CombatCardGeneration);
+        foreach (var card in generated)
+        {
+            if (free) card.SetToFreeThisTurn();
+            await CardPileCmd.AddGeneratedCardToCombat(card, PileType.Hand, player);
+        }
+    }
+
+    private static async Task AddRandomTypedCard(PlayerChoiceContext context, Player player, int definitionId, bool choose)
+    {
+        var characterPool = player.Character.CardPool.GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint);
+        IEnumerable<CardModel> pool = definitionId switch
+        {
+            60 => characterPool.Where(card => card.Type == CardType.Attack),
+            61 => characterPool.Where(card => card.Type == CardType.Skill),
+            62 => characterPool.Where(card => card.Type == CardType.Power),
+            _ => ModelDb.CardPool<ColorlessCardPool>().GetUnlockedCards(player.UnlockState, player.RunState.CardMultiplayerConstraint)
+        };
+        var generated = CardFactory.GetDistinctForCombat(player, pool, choose ? 2 : 1, player.RunState.Rng.CombatCardGeneration).ToList();
+        if (generated.Count == 0) return;
+        CardModel? selected = generated[0];
+        if (choose)
+            selected = await CardSelectCmd.FromChooseACardScreen(context, generated, player, canSkip: false);
+        if (selected is not null)
+            await CardPileCmd.AddGeneratedCardToCombat(selected, PileType.Hand, player);
+    }
+
+    private static async Task AddEuphoriaCards(PlayerChoiceContext context, Player player, int joyCount)
+    {
+        var state = player.Creature.CombatState;
+        if (state is null) return;
+        var generated = new List<CardModel>();
+        for (int i = 0; i < joyCount; i++) generated.Add(state.CreateCard<Joy>(player));
+        for (int i = 0; i < 2; i++) generated.Add(state.CreateCard<Sadness>(player));
+        await CardPileCmd.AddGeneratedCardsToCombat(generated, PileType.Hand, player);
+    }
+
+    private static async Task DiscardThenDraw(PlayerChoiceContext context, Player player, int requested, CardModel source)
+    {
+        int count = Math.Min(requested, PileType.Hand.GetPile(player).Cards.Count);
+        if (count == 0) return;
+        var discarded = (await CardSelectCmd.FromHandForDiscard(context, player,
+            new CardSelectorPrefs(Prompt("POTION_SOAK_DISCARD"), count), null, source)).ToList();
+        await CardCmd.DiscardAndDraw(context, discarded, discarded.Count);
     }
 
     private static async Task ExhaustHand(PlayerChoiceContext context, CardPlay play, int requested)

@@ -62,6 +62,7 @@ internal static class PotionPicker
         float barTop = SoakBarLayout.BarTop(TopHudBottom(screen));
         var bar = BuildBar(completed, capacity, spent, potions, barTop, metrics, assets, out var barUi);
         screen.AddChild(bar);
+        WireBarFocus(barUi);
         // A separate clipped parent reserves the header even when the native grid
         // recenters its scroll contents or resets its own top-bar inset.
         var cardViewport = new Control
@@ -153,7 +154,7 @@ internal static class PotionPicker
             else NOverlayStack.Instance?.Remove(screen);
         };
         // Native grid recycles holders. Read the current CardModel in each callback.
-        var hooked = new Dictionary<ulong, (Control Holder, Control? Hitbox, Action Hover)>();
+        var hooked = new Dictionary<ulong, (Control Holder, Control? Hitbox, Callable Callable)>();
         void TrackVisibleCards()
         {
             if (!GodotObject.IsInstanceValid(screen) || !screen.IsInsideTree()) return;
@@ -167,11 +168,12 @@ internal static class PotionPicker
                     Refresh();
                 }
                 var hitbox = holder.GetNodeOrNull<Control>("%Hitbox");
-                holder.FocusEntered += Hover;
-                if (hitbox is not null) hitbox.MouseEntered += Hover;
+                var callable = Callable.From(Hover);
+                holder.Connect(Control.SignalName.FocusEntered, callable);
+                if (hitbox is not null) hitbox.Connect(Control.SignalName.MouseEntered, callable);
                 else Compatibility.WarnOnce("picker-card-hitbox",
                     "卡牌节点缺少 %Hitbox", "鼠标悬停暂不切换药水；仍可点击预览与选择卡牌");
-                hooked.Add(holder.GetInstanceId(), (holder, hitbox, Hover));
+                hooked.Add(holder.GetInstanceId(), (holder, hitbox, callable));
             }
             UpdateFocusLinks(grid, barUi);
         }
@@ -197,9 +199,12 @@ internal static class PotionPicker
             tree.ProcessFrame -= TrackVisibleCards;
             foreach (var hook in hooked.Values)
             {
-                if (GodotObject.IsInstanceValid(hook.Holder)) hook.Holder.FocusEntered -= hook.Hover;
-                if (hook.Hitbox is not null && GodotObject.IsInstanceValid(hook.Hitbox))
-                    hook.Hitbox.MouseEntered -= hook.Hover;
+                if (GodotObject.IsInstanceValid(hook.Holder) &&
+                    hook.Holder.IsConnected(Control.SignalName.FocusEntered, hook.Callable))
+                    hook.Holder.Disconnect(Control.SignalName.FocusEntered, hook.Callable);
+                if (hook.Hitbox is not null && GodotObject.IsInstanceValid(hook.Hitbox) &&
+                    hook.Hitbox.IsConnected(Control.SignalName.MouseEntered, hook.Callable))
+                    hook.Hitbox.Disconnect(Control.SignalName.MouseEntered, hook.Callable);
             }
             if (GodotObject.IsInstanceValid(screen) && screen.IsInsideTree() &&
                 !screen.IsQueuedForDeletion()) NOverlayStack.Instance?.Remove(screen);
@@ -510,17 +515,6 @@ internal static class PotionPicker
         finishHint.CustomMinimumSize = new Vector2(metrics.FinishWidth, 24);
         finishColumn.AddChild(finishHint);
 
-        // Gamepad / keyboard navigation: Left/Right stays within potion slots + Finish;
-        // Up stays in the bar, Down returns to the card grid (wired per-frame).
-        for (int i = 0; i < buttons.Count; i++)
-        {
-            buttons[i].FocusNeighborLeft = (i > 0 ? buttons[i - 1] : buttons[i]).GetPath();
-            buttons[i].FocusNeighborRight = (i < buttons.Count - 1 ? buttons[i + 1] : finishButton).GetPath();
-            buttons[i].FocusNeighborTop = buttons[i].GetPath();
-        }
-        finishButton.FocusNeighborLeft = (buttons.Count > 0 ? buttons[^1] : finishButton).GetPath();
-        finishButton.FocusNeighborRight = finishButton.GetPath();
-        finishButton.FocusNeighborTop = finishButton.GetPath();
         var focusables = new List<Control>(buttons) { finishButton };
 
         void UpdateVisuals(int selected, int? inspected)
@@ -557,17 +551,19 @@ internal static class PotionPicker
     {
         var focusables = barUi.Focusables;
         if (focusables.Count == 0) return;
-        Control? cardTarget = grid.FocusedControlFromTopBar;
+        if (grid.GetTopRowOfCardNodes() is not { } topRowNodes) return;
+        var topRow = topRowNodes.ToList();
+        if (topRow.Count == 0 || !GodotObject.IsInstanceValid(topRow[0]) || !topRow[0].IsInsideTree()) return;
+        Control cardTarget = topRow[0];
         foreach (var control in focusables)
         {
             if (!GodotObject.IsInstanceValid(control)) continue;
-            var path = cardTarget?.GetPath() ?? control.GetPath();
+            var path = cardTarget.GetPath();
             if (control.FocusNeighborBottom != path) control.FocusNeighborBottom = path;
         }
-        if (grid.GetTopRowOfCardNodes() is not { } topRow) return;
         foreach (var holder in topRow)
         {
-            if (holder is null || !GodotObject.IsInstanceValid(holder)) continue;
+            if (holder is null || !GodotObject.IsInstanceValid(holder) || !holder.IsInsideTree()) continue;
             Control best = focusables[0];
             float bestDist = float.MaxValue;
             foreach (var candidate in focusables)
@@ -579,6 +575,22 @@ internal static class PotionPicker
             var topPath = best.GetPath();
             if (holder.FocusNeighborTop != topPath) holder.FocusNeighborTop = topPath;
         }
+    }
+
+    private static void WireBarFocus(BarUi ui)
+    {
+        // Focus paths require the bar to be attached to the scene tree first.
+        for (int i = 0; i < ui.Buttons.Count; i++)
+        {
+            ui.Buttons[i].FocusNeighborLeft = (i > 0 ? ui.Buttons[i - 1] : ui.Buttons[i]).GetPath();
+            ui.Buttons[i].FocusNeighborRight =
+                (i < ui.Buttons.Count - 1 ? ui.Buttons[i + 1] : ui.FinishButton).GetPath();
+            ui.Buttons[i].FocusNeighborTop = ui.Buttons[i].GetPath();
+        }
+        ui.FinishButton.FocusNeighborLeft =
+            (ui.Buttons.Count > 0 ? ui.Buttons[^1] : ui.FinishButton).GetPath();
+        ui.FinishButton.FocusNeighborRight = ui.FinishButton.GetPath();
+        ui.FinishButton.FocusNeighborTop = ui.FinishButton.GetPath();
     }
 
     private static StyleBoxTexture FocusOutline(Texture2D ringTexture) => new()

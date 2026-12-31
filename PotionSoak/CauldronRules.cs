@@ -24,8 +24,8 @@ public static class CauldronRules
     {
         PotionRarity.Rare => 4,
         PotionRarity.Uncommon => 3,
-        // Common is 2. Event/Token potions (Glowwater, Foul Potion, Potion-Shaped
-        // Rock) have no separate rarity rule in the design, so they use Common.
+        PotionRarity.Event => 3,
+        // Abstract tokens (Potion-Shaped Rock) remain cheaper than event potions.
         _ => 2
     };
 
