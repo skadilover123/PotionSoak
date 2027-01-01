@@ -1,6 +1,6 @@
 {
   "title": "药水浸泡 PotionSoak",
-  "visibility": "friends_only",
+  "visibility": "public",
   "changeNote": "0.1.3",
   "tags": [],
   "dependencies": [],
