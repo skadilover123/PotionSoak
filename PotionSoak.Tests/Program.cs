@@ -21,12 +21,17 @@ AssemblyLoadContext.Default.Resolving += (_, name) => {
 int checks = 0;
 TestMode.IsOn = true;
 var all = SoakCatalog.All;
-Check(all.Count == 67 && all.Select(d => d.Id).Distinct().Count() == 67, "67 unique effects");
+Check(all.Count == 67 && all.Select(d => d.Id).SequenceEqual(Enumerable.Range(1, 67)),
+    "67 unique effects with continuous ids 1-67");
 var types = all.Select(d => d.PotionType).Concat(all.Select(d => d.EnchantmentType))
     .Concat(new[] { typeof(StrikeIronclad), typeof(DefendIronclad), typeof(Sharp), typeof(Cascade), typeof(MegaCrit.Sts2.Core.Models.Enchantments.Inky), typeof(MegaCrit.Sts2.Core.Models.Powers.FocusPower), typeof(MegaCrit.Sts2.Core.Models.Powers.LoopPower), typeof(MegaCrit.Sts2.Core.Models.Powers.SlipperyPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DexterityPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DrawCardsNextTurnPower), typeof(MegaCrit.Sts2.Core.Models.Powers.BufferPower), typeof(MegaCrit.Sts2.Core.Models.Powers.DuplicationPower), typeof(MegaCrit.Sts2.Core.Models.Powers.SwordSagePower) })
     .Concat(new[] { typeof(PotionCauldronRelic), typeof(DeprecatedRelicPool), typeof(MegaCrit.Sts2.Core.Models.Relics.DeprecatedRelic), typeof(MegaCrit.Sts2.Core.Models.Powers.ArtifactPower), typeof(MegaCrit.Sts2.Core.Models.Relics.MysticLighter) })
     .Concat(typeof(ModEntry).Assembly.GetTypes().Where(t => !t.IsAbstract && typeof(PowerModel).IsAssignableFrom(t))).ToArray();
 ModelDb.Init(types);
+Check(all.All(d => ((SoakedEnchantment)d.Enchantment).Definition.Id == d.Id),
+    "each enchantment's internal id follows the catalog");
+Check(all.All(d => d.Enchantment.Id.Entry.StartsWith("SOAKED_")),
+    "each enchantment keeps its SOAKED_ model-id entry regardless of internal numbering");
 // Initialize only saved-property metadata in this managed-only harness. The public
 // cache initializer logs through Godot OS and requires a native engine process.
 var cache = typeof(MegaCrit.Sts2.Core.Multiplayer.Serialization.ModelIdSerializationCache);
@@ -93,14 +98,14 @@ foreach (var definition in all)
         $"unused clone keeps its own trigger {definition.Id}");
     await enchant.OnPlay(new BlockingPlayerChoiceContext(), play);
     Check(enchant.Used, $"repeated play remains used {definition.Id}");
-    var expectedTrigger = definition.Id == 49 ? "每回合首次打出时" : "你第一次打出时";
+    var expectedTrigger = definition.Id == 26 ? "每回合首次打出时" : "你第一次打出时";
     Check(enchant.TriggerText == expectedTrigger, $"trigger wording {definition.Id}");
-    if (definition.Id == 49)
+    if (definition.Id == 26)
         Check(enchant.TriggerText + "，" + definition.Effect == "每回合首次打出时，在下个回合开始时获得1点力量。",
             "Mazaleth base wording uses the concise delayed-strength sentence");
     Check(enchant.Localization.Any(entry => entry.Item1 == "extraCardText" &&
         entry.Item2 == expectedTrigger + "，{SoakEffect}"), $"localized trigger prefix {definition.Id}");
-    if (definition.Id == 49)
+    if (definition.Id == 26)
     {
         var ownerField = typeof(CardModel).GetField("_owner", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var previousOwner = ownerField.GetValue(card);
@@ -201,35 +206,35 @@ foreach (var definition in all)
     enchant.InheritTo(replacement);
     Check(((SoakedEnchantment)replacement.Enchantment!).Used && ((SoakedEnchantment)replacement.Enchantment!).CurrentEffect == definition.Effect, $"transform selects new card tier without refreshing {definition.Id}");
 }
-var distilledChaos = SoakCatalog.Get(34);
+var distilledChaos = SoakCatalog.Get(67);
 Check(distilledChaos.EffectFor(false) == "打出你抽牌堆顶部的1张牌。" &&
     distilledChaos.EffectFor(true) == "打出你抽牌堆顶部的1张牌。在下个回合开始时，再打出你抽牌堆顶部的1张牌。",
     "distilled chaos upgrade splits one card now and one next turn");
-Check(SoakEffects.NativeValues(34, false).Count == 0 && SoakEffects.NativeValues(34, true).Count == 0,
+Check(SoakEffects.NativeValues(67, false).Count == 0 && SoakEffects.NativeValues(67, true).Count == 0,
     "distilled chaos uses custom split-turn auto-play");
 Check(typeof(SoakDistilledChaosNextTurnPower).GetMethod(nameof(PowerModel.AfterAutoPrePlayPhaseEntered))?.DeclaringType ==
     typeof(SoakDistilledChaosNextTurnPower), "delayed distilled chaos resolves at next turn's auto-pre-play phase");
-Check(SoakCatalog.Get(32).EffectFor(true).Contains("一种") && !SoakCatalog.Get(32).EffectFor(true).Contains("两种"), "upgraded chaos triggers one upgraded effect");
-Check(new[] { 7, 16, 30 }.All(id => SoakCatalog.Get(id).Effect.Contains("在下个回合开始时") && SoakEffects.NativeValues(id, false).Single().Value == 0), "base gains are delayed, not zero");
+Check(SoakCatalog.Get(66).EffectFor(true).Contains("一种") && !SoakCatalog.Get(66).EffectFor(true).Contains("两种"), "upgraded chaos triggers one upgraded effect");
+Check(new[] { 28, 23, 31 }.All(id => SoakCatalog.Get(id).Effect.Contains("在下个回合开始时") && SoakEffects.NativeValues(id, false).Single().Value == 0), "base gains are delayed, not zero");
 Check(SoakCatalog.All.Count(d => d.UpgradedEffect is not null) == 67, "67 upgrade definitions");
-Check(SoakEffects.NativeValues(53, false).Single() is { Key: "Cards", Value: 2 } &&
-    SoakEffects.NativeValues(53, true).Single() is { Key: "Cards", Value: 3 }, "bottled potential draws 2/3 cards");
-Check(SoakEffects.NativeValues(56, false).Single() is { Key: "MaxHp", Value: 1 } &&
-    SoakEffects.NativeValues(56, true).Single() is { Key: "MaxHp", Value: 2 }, "fruit juice grants 1/2 max HP");
+Check(SoakEffects.NativeValues(43, false).Single() is { Key: "Cards", Value: 2 } &&
+    SoakEffects.NativeValues(43, true).Single() is { Key: "Cards", Value: 3 }, "bottled potential draws 2/3 cards");
+Check(SoakEffects.NativeValues(16, false).Single() is { Key: "MaxHp", Value: 1 } &&
+    SoakEffects.NativeValues(16, true).Single() is { Key: "MaxHp", Value: 2 }, "fruit juice grants 1/2 max HP");
 Check(SoakEffects.DuplicationCost(ModelDb.Card<StrikeIronclad>().ToMutable()) == 1 &&
     SoakEffects.DuplicationCost(ModelDb.Card<Cascade>().ToMutable()) == 0,
     "duplication treats X-cost cards as cost 0 for its next-card gate");
-Check(SoakCatalog.Get(54).Effect == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。" &&
-    SoakCatalog.Get(54).EffectFor(true) == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。这张牌在本回合可以免费打出。",
+Check(SoakCatalog.Get(53).Effect == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。" &&
+    SoakCatalog.Get(53).EffectFor(true) == "将随机一张“哇”牌、“啾”牌或“叽”牌加入你的手牌。这张牌在本回合可以免费打出。",
     "bottled song adds one melody card at both tiers and only makes it free when upgraded");
-Check(SoakCatalog.Get(59).Effect.Contains("在下个回合开始时，失去1层滑溜并失去1点敏捷") &&
-    SoakCatalog.Get(59).EffectFor(true).Contains("在下个回合开始时，失去1层滑溜") &&
-    !SoakCatalog.Get(59).EffectFor(true).Contains("敏捷"),
+Check(SoakCatalog.Get(17).Effect.Contains("在下个回合开始时，失去1层滑溜并失去1点敏捷") &&
+    SoakCatalog.Get(17).EffectFor(true).Contains("在下个回合开始时，失去1层滑溜") &&
+    !SoakCatalog.Get(17).EffectFor(true).Contains("敏捷"),
     "ghost loses slippery at next turn start and base also loses 1 dexterity");
 string TierMeaning(string? text) => string.Concat((text ?? "").Where(char.IsLetterOrDigit));
 var repeatedTiers = all.Where(d => TierMeaning(d.Effect) == TierMeaning(d.UpgradedEffect)).Select(d => d.Name).ToList();
 Check(repeatedTiers.Count == 0, $"no repeated base/upgraded soak effect: {string.Join("、", repeatedTiers)}");
-Check(SoakCatalog.Get(14).EffectFor(true) == "获得1辉星。在下个回合开始时，获得1辉星。" && SoakEffects.NativeValues(14, true).Single() is { Key: "Stars", Value: 1 }, "upgraded star potion gains one now and one next turn");
+Check(SoakCatalog.Get(29).EffectFor(true) == "获得1辉星。在下个回合开始时，获得1辉星。" && SoakEffects.NativeValues(29, true).Single() is { Key: "Stars", Value: 1 }, "upgraded star potion gains one now and one next turn");
 Check(ModelDb.Power<SoakClarityPower>().InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced, "independent two-turn draw durations");
 Check(ModelDb.Power<SoakRadiancePower>().InstanceType == MegaCrit.Sts2.Core.Entities.Powers.PowerInstanceType.Instanced, "independent two-turn energy durations");
 foreach (var power in new[] {
